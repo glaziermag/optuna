@@ -1,0 +1,82 @@
+name: PROBE windows numpy pin
+
+on:
+  push:
+    branches:
+      - probe-uv-run-sync
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe-ab:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install the latest version of uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      with:
+        python-version: "3.12"
+        enable-cache: true
+
+    - name: Install (verbatim from .github/workflows/windows-tests.yml)
+      run: |
+        uv sync
+        uv run python -c 'import optuna'
+        uv run optuna --version
+        uv sync --group test --extra optional
+        uv pip install PyQt6
+        uv pip install "kaleido<=0.1.0post1"
+        uv pip install "plotly<6.3.0"
+        uv pip uninstall numpy
+        uv pip install 'numpy<2.0.0'
+
+    - name: PROBE A - freeze right after install
+      run: uv pip freeze | Select-String -Pattern "^(numpy|plotly|kaleido)"
+
+    - name: PROBE B - uv run --no-sync
+      run: uv run --no-sync python -c "import numpy; print('NO-SYNC numpy ==', numpy.__version__)"
+
+    - name: PROBE C - plain uv run
+      run: uv run python -c "import numpy; print('PLAIN-UV-RUN numpy ==', numpy.__version__)"
+
+    - name: PROBE D - freeze after plain uv run
+      run: uv pip freeze | Select-String -Pattern "^(numpy|plotly|kaleido)"
+
+  probe-pytest:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install the latest version of uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      with:
+        python-version: "3.12"
+        enable-cache: true
+
+    - name: Install (verbatim from .github/workflows/windows-tests.yml)
+      run: |
+        uv sync
+        uv run python -c 'import optuna'
+        uv run optuna --version
+        uv sync --group test --extra optional
+        uv pip install PyQt6
+        uv pip install "kaleido<=0.1.0post1"
+        uv pip install "plotly<6.3.0"
+        uv pip uninstall numpy
+        uv pip install 'numpy<2.0.0'
+
+    - name: freeze BEFORE pytest
+      run: uv pip freeze | Select-String -Pattern "^numpy"
+
+    - name: Tests (same command shape as windows-tests.yml)
+      run: uv run pytest tests/test_distributions.py -q
+      env:
+        MPLBACKEND: "QtAgg"
+
+    - name: freeze AFTER pytest
+      run: uv pip freeze | Select-String -Pattern "^numpy"
