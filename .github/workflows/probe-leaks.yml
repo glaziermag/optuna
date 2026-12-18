@@ -1,0 +1,63 @@
+name: probe-leaks
+on:
+  push:
+    branches: [probe-leaks]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: '3.14'
+        enable-cache: true
+    - name: Install (same as tests.yml)
+      run: |
+        uv sync
+        uv sync --group test --extra optional
+    - name: Tests with leak probe (same selection as the scheduled run)
+      run: |
+        set +e
+        PYTHONPATH=.github/probe PYTHONTRACEMALLOC=40 uv run pytest tests -m "" -n 8 -p leakprobe -W "always::ResourceWarning" -q -o addopts="" > pytest.out 2>&1
+        echo "pytest rc=$?"
+        tail -5 pytest.out
+      env:
+        SQLALCHEMY_WARN_20: 1
+    - name: Summarize leaks
+      run: |
+        cat leaks-*.jsonl > leaks.jsonl || true
+        python3 - <<'PY'
+        import json, collections
+        rows=[json.loads(l) for l in open("leaks.jsonl")]
+        print("total unclosed-database warnings:", len(rows), dict(collections.Counter(r["kind"] for r in rows)))
+        def site(r, prefix):
+            fr=[f for f in r["alloc"] if prefix in f]
+            return fr[-1] if fr else "?"
+        by_test=collections.Counter(site(r,"/tests/") for r in rows)
+        by_optuna=collections.Counter(site(r,"/optuna/") for r in rows)
+        print("\nallocating frame in tests/ (deepest):")
+        for k,v in by_test.most_common(40): print(f"{v:5d}  {k}")
+        print("\nallocating frame in optuna/ (deepest):")
+        for k,v in by_optuna.most_common(15): print(f"{v:5d}  {k}")
+        print("\nsurfaced in (test that was running when the warning fired, non-gc-after kinds):")
+        for k,v in collections.Counter(r["test"] for r in rows if r["kind"]!="gc-after").most_common(15): print(f"{v:5d}  {k}")
+        print("\nexample allocation stack:")
+        for r in rows[:2]: print("\n".join(r["alloc"][-25:])); print("--")
+        PY
+    - uses: actions/upload-artifact@v7
+      with:
+        name: leaks
+        path: |
+          leaks.jsonl
+          pytest.out
