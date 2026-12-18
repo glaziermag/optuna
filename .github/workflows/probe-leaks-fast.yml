@@ -1,7 +1,7 @@
-name: probe-leaks
+name: probe-leaks-fast
 on:
   push:
-    branches: [probe-leaks]
+    branches: [probe-leaks-fast]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
     - name: Tests with leak probe (same selection as the scheduled run)
       run: |
         set +e
-        PYTHONPATH=.github/probe PYTHONTRACEMALLOC=40 uv run pytest tests -m "" -n 8 -p leakprobe -W "always::ResourceWarning" -q -o addopts="" > pytest.out 2>&1
+        PYTHONPATH=.github/probe uv run pytest tests -m "" -n 8 -p leakprobe -W "always::ResourceWarning" -q -o addopts="" > pytest.out 2>&1
         echo "pytest rc=$?"
         tail -5 pytest.out
       env:
